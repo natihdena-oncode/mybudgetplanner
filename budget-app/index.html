@@ -1,0 +1,84 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Budget Planner</title><meta name="theme-color" content="#1F2A44"><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#eef1f6;--card:#fff;--ink:#1f2a44;--mute:#667085;--line:#d9dce3;--c:#c2554d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;padding-bottom:80px}
+main{max-width:600px;margin:auto;padding:12px}header{background:#1f2a44;color:#fff;padding:16px}header div{max-width:576px;margin:auto}
+h1{font-size:18px;margin:0 0 6px}#left{font-size:32px;font-weight:700}h2{font-size:16px;margin:20px 0 8px}
+input,select,button{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);min-width:0}
+button.p{background:var(--c);border-color:var(--c);color:#fff;font-weight:600}
+.row{display:flex;gap:8px;margin-bottom:8px}.row>*{flex:1}.row>button.s{flex:0 0 auto}
+.card{background:var(--card);border-radius:12px;padding:12px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+small{color:var(--mute);display:block}.bar{height:6px;background:var(--c);border-radius:3px;margin-top:4px}.over{color:#b91c1c}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid var(--line)}
+nav button{flex:1;border:0;border-radius:0;padding:16px}nav button.on{background:var(--c);color:#fff}
+#msg{color:#b91c1c;min-height:1.2em}
+</style></head><body>
+<header><div><h1>Budget Planner</h1><small style="color:#cbd5e1">Left over</small><div id="left"></div><div id="sum"></div></div></header>
+<main>
+<div class="row"><select id="view"><option value="m">Monthly</option><option value="y">Annual</option></select><input id="month" type="month"><input id="year" type="number" min="2000" max="2100" hidden></div>
+<div id="msg" role="status"></div>
+<h2 id="addt"></h2>
+<div class="card"><div class="row"><input id="date" type="date" aria-label="Date"><select id="cat" aria-label="Category"></select></div>
+<div class="row"><input id="amt" type="number" inputmode="decimal" min="0" placeholder="Amount"><input id="note" placeholder="Note"></div>
+<div class="row"><button class="p" id="save">Add entry</button></div></div>
+<h2>Recap by category</h2><div class="card" id="recap"></div>
+<h2>Entries</h2><div class="card" id="list"></div>
+<h2>Categories</h2><div class="card"><div id="cats"></div><div class="row" style="margin-top:8px"><input id="newcat" placeholder="New category"><button class="s" id="addcat">Add category</button></div></div>
+<h2>Backup</h2><div class="row"><button id="exp">Download backup</button><button id="imp">Restore backup</button><input id="file" type="file" accept=".json" hidden></div>
+</main><nav id="nav"></nav>
+<script>
+const KEY='budget-v1',T={exp:['Expense','#c2554d'],inc:['Income','#2e7d5b'],sav:['Savings','#3566a8']};
+const $=id=>document.getElementById(id),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fmt=n=>n.toLocaleString('id-ID');
+const make=a=>a.map(name=>({id:uid(),name,budget:0}));
+let data={cats:{exp:make(['Eating out','Groceries','Transport','Rent','Bills','Shopping','Health','Entertainment','Other']),inc:make(['Salary','Freelance','Business','Gift','Other']),sav:make(['Emergency fund','Holiday','Investment','Other'])},items:[]};
+let tab='exp',broken=false;
+try{const s=localStorage.getItem(KEY);if(s)data=JSON.parse(s)}catch(e){broken=true;$('msg').textContent='Saved data could not be read. New changes will not be saved. Restore a backup.'}
+function store(){if(broken)return;try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){$('msg').textContent='Could not save on this phone. Download a backup.'}}
+const now=new Date(),today=new Date(now-now.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+$('date').value=today;$('month').value=today.slice(0,7);$('year').value=today.slice(0,4);
+const period=()=>$('view').value==='m'?$('month').value:$('year').value;
+const total=a=>a.reduce((s,i)=>s+i.amount,0);
+function render(){
+ const per=data.items.filter(i=>i.date.startsWith(period())),of=t=>total(per.filter(i=>i.type===t));
+ $('left').textContent=fmt(of('inc')-of('exp')-of('sav'));
+ $('sum').textContent=Object.keys(T).map(t=>T[t][0]+' '+fmt(of(t))).join(', ');
+ document.documentElement.style.setProperty('--c',T[tab][1]);
+ $('addt').textContent='Add '+T[tab][0].toLowerCase();
+ const cats=data.cats[tab],mine=per.filter(i=>i.type===tab),sel=$('cat').value;
+ $('cat').innerHTML=cats.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+ if(cats.some(c=>c.id===sel))$('cat').value=sel;
+ const max=of(tab)||1;
+ $('recap').innerHTML=cats.map(c=>{const v=total(mine.filter(i=>i.cat===c.id)),b=c.budget*($('view').value==='y'?12:1);
+  const extra=tab==='sav'?'All time '+fmt(total(data.items.filter(i=>i.cat===c.id))):tab==='exp'&&b?(v>b?'Over by '+fmt(v-b):fmt(b-v)+' left of '+fmt(b)):'';
+  return `<div class="item"><div style="flex:1">${esc(c.name)}<small class="${b&&v>b&&tab==='exp'?'over':''}">${extra}</small><div class="bar" style="width:${v/max*100}%"></div></div><b>${fmt(v)}</b></div>`}).join('');
+ $('list').innerHTML=mine.sort((a,b)=>b.date.localeCompare(a.date)).map(i=>`<div class="item"><div style="flex:1">${esc((cats.find(c=>c.id===i.cat)||{}).name||'No category')}<small>${esc(i.date)} ${esc(i.note)}</small></div><b>${fmt(i.amount)}</b><button data-del="${esc(i.id)}">Delete</button></div>`).join('')||'No entries for this period yet. Add one with the form.';
+ $('cats').innerHTML=cats.map(c=>`<div class="row" data-id="${esc(c.id)}"><input data-f="name" value="${esc(c.name)}" aria-label="Name">${tab==='exp'?`<input data-f="budget" type="number" min="0" value="${c.budget||''}" placeholder="Monthly budget">`:''}<button class="s" data-rm="${esc(c.id)}">Delete</button></div>`).join('');
+ $('nav').innerHTML=Object.keys(T).map(t=>`<button data-tab="${t}" class="${t===tab?'on':''}">${T[t][0]}</button>`).join('');
+}
+$('view').onchange=()=>{const y=$('view').value==='y';$('month').hidden=y;$('year').hidden=!y;render()};
+$('month').onchange=$('year').onchange=render;
+$('nav').onclick=e=>{const t=e.target.dataset.tab;if(t){tab=t;$('msg').textContent='';render()}};
+$('save').onclick=()=>{const amount=Number($('amt').value),date=$('date').value,cat=$('cat').value;
+ if(!date||!cat||!(amount>0)){$('msg').textContent='Enter a date, a category and an amount above 0.';return}
+ data.items.push({id:uid(),type:tab,date,cat,amount,note:$('note').value});$('amt').value=$('note').value='';$('msg').textContent='';store();render()};
+function twice(b){if(b.dataset.sure)return true;b.dataset.sure=1;b.textContent='Tap again';setTimeout(()=>{delete b.dataset.sure;b.textContent='Delete'},3000)}
+$('list').onclick=e=>{const id=e.target.dataset.del;if(id&&twice(e.target)){data.items=data.items.filter(i=>i.id!==id);store();render()}};
+$('cats').onclick=e=>{const id=e.target.dataset.rm;if(!id)return;
+ if(data.items.some(i=>i.cat===id)){$('msg').textContent='This category has entries. Rename it, or delete those entries first.';scrollTo(0,0);return}
+ if(twice(e.target)){data.cats[tab]=data.cats[tab].filter(c=>c.id!==id);store();render()}};
+$('cats').onchange=e=>{const c=data.cats[tab].find(c=>c.id===e.target.parentNode.dataset.id),f=e.target.dataset.f;
+ if(f==='budget')c.budget=Math.max(0,Number(e.target.value)||0);else if(e.target.value.trim())c.name=e.target.value.trim();store();render()};
+$('addcat').onclick=()=>{const n=$('newcat').value.trim();if(n){data.cats[tab].push(...make([n]));$('newcat').value='';store();render()}};
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='budget-backup-'+today+'.json';a.click()};
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());
+ if(!Array.isArray(d.items)||!Object.keys(T).every(t=>Array.isArray(d.cats[t]))||!d.items.every(i=>typeof i.date==='string'&&Number.isFinite(i.amount)))throw 0;
+ data=d;broken=false;store();render();$('msg').textContent='Backup restored.'}catch(x){$('msg').textContent='That file is not a budget backup.'}scrollTo(0,0);e.target.value=''};
+render();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+navigator.storage&&navigator.storage.persist&&navigator.storage.persist();
+</script></body></html>
